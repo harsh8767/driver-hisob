@@ -637,12 +637,145 @@ async function main() {
     }
   }
 
+  const existingSalaryEmployees = await prisma.salaryEmployee.count();
+  if (existingSalaryEmployees === 0) {
+    const emp1 = await prisma.salaryEmployee.create({
+      data: { name: "Rajesh Patil", designation: "Driver", salaryType: "MONTHLY", baseRate: "15000" },
+    });
+    const emp2 = await prisma.salaryEmployee.create({
+      data: { name: "Sachin Shinde", designation: "Driver", salaryType: "DAILY", baseRate: "600" },
+    });
+    const emp3 = await prisma.salaryEmployee.create({
+      data: { name: "Amol Jadhav", designation: "Supervisor", salaryType: "MONTHLY", baseRate: "18000" },
+    });
+    const emp4 = await prisma.salaryEmployee.create({
+      data: { name: "Bharat Mahajan", designation: "Driver", salaryType: "MONTHLY", baseRate: "16500" },
+    });
+    const emp5 = await prisma.salaryEmployee.create({
+      data: { name: "Kiran More", designation: "Driver", salaryType: "DAILY", baseRate: "650" },
+    });
+
+    const salaryEmps = [emp1, emp2, emp3, emp4, emp5];
+    const attendanceRows: Array<{
+      employeeId: string;
+      date: Date;
+      status: "PRESENT" | "HALF" | "ABSENT" | "OFF";
+      da: string;
+      advance: string;
+      note: string;
+      createdById: string;
+    }> = [];
+
+    const notes = [
+      "Pune-Mumbai Airport Drop",
+      "Local 8Hr/80Km Corporate",
+      "Shirdi Darshan Return",
+      "Chakan MIDC Duty",
+      "Satara-Pune Outstation",
+    ];
+
+    for (let day = 1; day <= 31; day++) {
+      const dateStr = `2026-12-${String(day).padStart(2, "0")}`;
+      const dObj = new Date(`${dateStr}T00:00:00.000Z`);
+      const isSunday = dObj.getUTCDay() === 0;
+
+      salaryEmps.forEach((emp, idx) => {
+        let status: "PRESENT" | "HALF" | "ABSENT" | "OFF" = "PRESENT";
+        if (isSunday && idx % 2 === 0) status = "OFF";
+        else if ((day + idx) % 13 === 0) status = "ABSENT";
+        else if ((day + idx) % 9 === 0) status = "HALF";
+
+        const da =
+          status === "PRESENT"
+            ? String(150 + ((day + idx) % 3) * 100)
+            : status === "HALF"
+              ? "100"
+              : "0";
+        const advance = day % 10 === 0 && idx < 3 ? "500" : "0";
+        const note =
+          status === "OFF"
+            ? "Weekly Off"
+            : status === "ABSENT"
+              ? "Leave"
+              : notes[(day + idx) % notes.length];
+
+        attendanceRows.push({
+          employeeId: emp.id,
+          date: dObj,
+          status,
+          da,
+          advance,
+          note,
+          createdById: admin.id,
+        });
+      });
+    }
+
+    await prisma.salaryAttendance.createMany({ data: attendanceRows });
+  }
+
+  // Ensure a full 31-day month of Car Entries for primary demo car 3369 if fewer than 20 car entries exist
+  const totalCarCount = await prisma.carEntry.count();
+  const car3369Id = vehicleMap.get("3369");
+  if (totalCarCount < 20 && car3369Id) {
+    const tripNames = [
+      "DROP + PICKUP - CR",
+      "8/80 CORPORATE DUTY - CR",
+      "MUMBAI AIRPORT DROP - CR",
+      "DROP-CASH + PICKUP - CR",
+      "O/T CO TO SASWAD RETURN - CR",
+      "PUNE TO NASHIK RETURN - CR",
+    ];
+    const driverNames = ["BHARAT MAHAJAN", "KIRAN", "PRATIK KAMBLE", "RAJESH PATIL"];
+    let km = 174500;
+    let codeNum = totalCarCount + 100;
+
+    for (let day = 12; day <= 31; day++) {
+      const dateStr = `2026-12-${String(day).padStart(2, "0")}`;
+      const credit = 3200 + ((day * 450) % 5500);
+      const cash = day % 3 === 0 ? 1400 : 0;
+      const fuel = 950 + ((day * 210) % 1600);
+      const toll = day % 2 === 0 ? 480 : 0;
+      const other = day % 5 === 0 ? 150 : 0;
+      const daAmt = 400 + (day % 2) * 100;
+      const totalSale = credit + cash;
+      const totalExpense = fuel + toll + other + daAmt;
+      const tripBalance = totalSale - totalExpense;
+      km += 180 + (day % 4) * 65;
+
+      await prisma.carEntry.create({
+        data: {
+          entryCode: `CAR-${String(codeNum++).padStart(5, "0")}`,
+          entryType: "TRIP",
+          date: new Date(`${dateStr}T00:00:00.000Z`),
+          vehicleId: car3369Id,
+          driverName: driverNames[day % driverNames.length],
+          startKm: String(km),
+          details: tripNames[day % tripNames.length],
+          creditSale: String(credit),
+          cashSale: String(cash),
+          totalSale: String(totalSale),
+          fuel: String(fuel),
+          toll: String(toll),
+          other: String(other),
+          da: String(daAmt),
+          fixedExpense: "0",
+          totalExpense: String(totalExpense),
+          tripBalance: String(tripBalance),
+          createdById: admin.id,
+          updatedById: admin.id,
+        },
+      });
+    }
+  }
+
   console.log("Demo data seeded successfully:", {
     drivers: await prisma.driver.count(),
     vehicles: await prisma.vehicle.count(),
     tripEntries: await prisma.tripEntry.count(),
     carEntries: await prisma.carEntry.count(),
     officeExpenses: await prisma.officeExpense.count(),
+    salaryEmployees: await prisma.salaryEmployee.count(),
     auditLogs: await prisma.auditLog.count(),
   });
 }

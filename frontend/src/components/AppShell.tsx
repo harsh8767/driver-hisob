@@ -19,6 +19,7 @@ import {
   LogOut,
   Menu,
   Receipt,
+  Wallet,
   X,
   KeyRound,
   Eye,
@@ -45,6 +46,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/quick-entry", label: "Drivers Entry", icon: PlusCircle },
   { href: "/car-entry", label: "Car Entry", icon: Car },
   { href: "/office-expenses", label: "Office Expenses", icon: Receipt },
+  { href: "/salary", label: "Driver Salary", icon: Wallet },
   { href: "/drivers", label: "Drivers & Ledgers", icon: Users },
   { href: "/master-entries", label: "Master Entries", icon: FileSpreadsheet },
   { href: "/summary", label: "Driver Summary", icon: Table2 },
@@ -180,9 +182,8 @@ export function AppShell({
     <div className="min-h-screen flex bg-[var(--color-page)] text-[var(--color-text)]">
       {/* Sidebar */}
       <aside
-        className={`no-print fixed inset-y-0 left-0 z-40 w-60 bg-[var(--color-sidebar)] text-[var(--color-sidebar-text)] flex flex-col transition-transform lg:static lg:translate-x-0 ${
-          mobileOpen ? "translate-x-0" : "-translate-x-full"
-        }`}
+        className={`no-print fixed inset-y-0 left-0 z-40 w-60 bg-[var(--color-sidebar)] text-[var(--color-sidebar-text)] flex flex-col transition-transform lg:static lg:translate-x-0 ${mobileOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
       >
         <div className="h-14 px-4 flex items-center justify-between border-b border-white/10">
           <Link href="/dashboard" className="flex items-center gap-2.5">
@@ -216,11 +217,10 @@ export function AppShell({
                 key={item.href}
                 href={item.href}
                 onClick={() => setMobileOpen(false)}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-[var(--radius-control)] text-sm transition-colors border-l-[3px] ${
-                  active
+                className={`flex items-center gap-2.5 px-3 py-2 rounded-[var(--radius-control)] text-sm transition-colors border-l-[3px] ${active
                     ? "bg-[var(--color-sidebar-active-bg)] border-l-[var(--color-sidebar-active-bar)] text-white font-medium"
                     : "border-l-transparent text-[var(--color-sidebar-text)] hover:bg-[var(--color-sidebar-active-bg)] hover:text-white"
-                }`}
+                  }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
                 <span>{item.label}</span>

@@ -46,6 +46,10 @@ export async function resetTestDatabase(prisma: PrismaClient) {
   await prisma.$executeRawUnsafe(`
     TRUNCATE TABLE
       "AuditLog",
+      "SalaryAttendance",
+      "SalaryEmployee",
+      "OfficeExpense",
+      "CarEntry",
       "TripEntry",
       "PasswordResetToken",
       "Session",

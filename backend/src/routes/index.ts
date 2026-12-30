@@ -7,6 +7,7 @@ import * as vehiclesCtrl from "../controllers/vehicles.controller";
 import * as entriesCtrl from "../controllers/entries.controller";
 import * as carEntriesCtrl from "../controllers/car-entries.controller";
 import * as officeExpCtrl from "../controllers/office-expenses.controller";
+import * as salaryCtrl from "../controllers/salary.controller";
 import * as reportsCtrl from "../controllers/reports.controller";
 import * as importExportCtrl from "../controllers/import-export.controller";
 
@@ -61,6 +62,13 @@ router.get("/office-expenses", officeExpCtrl.listOfficeExpenses);
 router.post("/office-expenses", officeExpCtrl.createOfficeExpense);
 router.patch("/office-expenses/:id", officeExpCtrl.updateOfficeExpense);
 router.delete("/office-expenses/:id", officeExpCtrl.deleteOfficeExpense);
+
+// Salary & Attendance
+router.get("/salary/employees", salaryCtrl.listSalaryEmployees);
+router.post("/salary/employees", salaryCtrl.createSalaryEmployee);
+router.get("/salary/statement", salaryCtrl.getSalaryStatement);
+router.post("/salary/entries", salaryCtrl.createSalaryEntry);
+router.delete("/salary/entries/:id", salaryCtrl.deleteSalaryEntry);
 
 // Reports, Summary, Dashboard, Audit, Settings
 router.get("/summary", reportsCtrl.getSummary);

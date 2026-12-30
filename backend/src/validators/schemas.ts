@@ -203,6 +203,22 @@ export const updateOfficeExpenseSchema = z.object({
   extraData: safeExtraData,
 });
 
+export const createSalaryEmployeeSchema = z.object({
+  name: z.string().trim().min(2, "Employee name is required").max(120),
+  designation: z.string().trim().min(2).max(60).default("Driver"),
+  salaryType: z.enum(["MONTHLY", "DAILY"]).default("MONTHLY"),
+  baseRate: decimalInput,
+});
+
+export const createSalaryAttendanceSchema = z.object({
+  employeeId: z.string().min(1, "Employee is required"),
+  date: z.string().refine((d) => /^\d{4}-\d{2}-\d{2}$/.test(d), "Date must be YYYY-MM-DD"),
+  status: z.enum(["PRESENT", "HALF", "ABSENT", "OFF"]).default("PRESENT"),
+  da: decimalInput.default("0"),
+  advance: decimalInput.default("0"),
+  note: z.string().trim().max(300).optional().or(z.literal("")),
+});
+
 export const updateSettingsSchema = z.object({
   companyName: z.string().trim().min(2).max(120).optional(),
   currencySymbol: z.string().trim().min(1).max(10).optional(),

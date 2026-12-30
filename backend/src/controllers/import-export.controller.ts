@@ -9,6 +9,7 @@ import { generateNextEntryCode } from "../services/code-gen.service";
 import { formatINR, recalculateDriverLedger } from "../services/ledger.service";
 import { writeAuditLog } from "../services/audit.service";
 import { getDriverSummaryData } from "../services/summary.service";
+import { getCompanyReportData, getReportsData } from "../services/report-data.service";
 
 function styleHeaderRow(row: ExcelJS.Row, fillHex = "FF234675") {
   row.eachCell((cell) => {
@@ -161,14 +162,46 @@ export async function importExcel(req: Request, res: Response) {
   }
 }
 
+function addExcelSection(
+  sheet: ExcelJS.Worksheet,
+  title: string,
+  headers: string[],
+  rows: Array<Array<string | number>>,
+  moneyCols: number[] = [],
+  totalRow?: Array<string | number>
+) {
+  const titleRow = sheet.addRow([title]);
+  titleRow.font = { bold: true, size: 11, color: { argb: "FF2B1E3F" } };
+  const headerRow = sheet.addRow(headers);
+  styleHeaderRow(headerRow);
+
+  for (const r of rows) {
+    const row = sheet.addRow(r);
+    for (const c of moneyCols) {
+      row.getCell(c).numFmt = "#,##0.00";
+    }
+  }
+
+  if (totalRow) {
+    const tRow = sheet.addRow(totalRow);
+    tRow.font = { bold: true };
+    for (const c of moneyCols) {
+      tRow.getCell(c).numFmt = "#,##0.00";
+    }
+  }
+  sheet.addRow([]);
+}
+
 export async function exportExcel(req: Request, res: Response) {
   try {
-    await requireAuth(req, ["ADMIN", "BPO"]);
+    const ctx = await requireAuth(req, ["ADMIN", "BPO"]);
     const type = (req.query.type as string) || "master";
     const driverId = req.query.driverId as string | undefined;
     const vehicleId = req.query.vehicleId as string | undefined;
     const fromDate = req.query.fromDate as string | undefined;
     const toDate = req.query.toDate as string | undefined;
+    const month = req.query.month as string | undefined;
+    const fuelRate = req.query.fuelRate ? Number(req.query.fuelRate) : undefined;
 
     const workbook = new ExcelJS.Workbook();
     workbook.creator = "Driver Hisob System";
@@ -176,7 +209,234 @@ export async function exportExcel(req: Request, res: Response) {
 
     let filename = `driver-hisob-${type}.xlsx`;
 
-    if (type === "summary") {
+    if (type === "company") {
+      const data = await getCompanyReportData({ month, fuelRate });
+      filename = `company-monthly-sheet-${data.month}.xlsx`;
+      const sheet = workbook.addWorksheet("Company_Monthly_Sheet");
+
+      addExcelSection(
+        sheet,
+        `PROFIT & LOSS SUMMARY (${data.month})`,
+        ["METRIC", "AMOUNT (₹)"],
+        [
+          ["All Sale", Number(data.grandTotals.allSale)],
+          ["All Expenses", Number(data.grandTotals.allExpenses)],
+          ["Net Profit / Loss", Number(data.grandTotals.netProfit)],
+        ],
+        [2]
+      );
+
+      addExcelSection(
+        sheet,
+        "1. MONTHLY SALE",
+        ["NO", "CAR NAME", "NUMBER", "CASH", "CREDIT", "TOTAL"],
+        [
+          ...data.monthlySale.rows.map((r) => [
+            r.no,
+            sanitizeExcelCell(r.carName),
+            sanitizeExcelCell(r.number),
+            Number(r.cash),
+            Number(r.credit),
+            Number(r.total),
+          ]),
+          ...data.monthlySale.outsideCarSales.map((o) => [
+            "—",
+            sanitizeExcelCell(o.title),
+            sanitizeExcelCell(o.details),
+            0,
+            0,
+            o.amount,
+          ]),
+        ],
+        [4, 5, 6],
+        ["", "TOTAL", "", "", "", Number(data.monthlySale.grandTotalSale)]
+      );
+
+      addExcelSection(
+        sheet,
+        "2. ALL FUEL DETAILS",
+        ["NO", "CAR NAME", "RS/L", "FUEL AMT", "QUANTITY (L)", "TOTAL KM", "AVG KM/L", "RS/KM"],
+        data.fuelDetails.rows.map((r) => [
+          r.no,
+          sanitizeExcelCell(r.carName),
+          Number(r.rsPerLiter),
+          Number(r.cash),
+          Number(r.quantity),
+          Number(r.totalKm),
+          Number(r.avgPerLiter),
+          Number(r.rsPerKm),
+        ]),
+        [3, 4, 5, 7, 8],
+        ["", "TOTAL", "", Number(data.fuelDetails.totalFuel), "", "", "", ""]
+      );
+
+      addExcelSection(
+        sheet,
+        "3. ALL TOLL PARKING & OTHER",
+        ["NO", "CAR NAME", "TOLL & PARKING", "OTHER", "TOTAL"],
+        data.tollOther.rows.map((r) => [
+          r.no,
+          sanitizeExcelCell(r.carName),
+          Number(r.tollParking),
+          Number(r.other),
+          Number(r.total),
+        ]),
+        [3, 4, 5],
+        ["", "TOTAL", "", "", Number(data.tollOther.totalTollOther)]
+      );
+
+      const officeSections = [
+        { title: "4. ALL CARS MAINTENANCE", sec: data.maintenance },
+        { title: "5. ALL CARS PAPERS", sec: data.papers },
+        { title: "6. RENT & BILLS", sec: data.rentBills },
+        { title: "7. MONTHLY TOTAL OPERATING PAY", sec: data.operatingPay },
+        { title: "8. ALL EMPLOYEE SALARY", sec: data.salaries },
+        { title: "9. ALL LOAN / EMI", sec: data.loans },
+      ];
+      for (const item of officeSections) {
+        addExcelSection(
+          sheet,
+          item.title,
+          ["NO", "TITLE / CAR", "DETAILS", "TOTAL (₹)"],
+          item.sec.rows.map((r) => [
+            r.no,
+            sanitizeExcelCell(r.carName || r.title),
+            sanitizeExcelCell(r.details || r.title || "—"),
+            Number(r.amount),
+          ]),
+          [4],
+          ["", "TOTAL", "", Number(item.sec.total)]
+        );
+      }
+
+      sheet.columns.forEach((col) => (col.width = 18));
+      sheet.getColumn(2).width = 28;
+      sheet.getColumn(3).width = 32;
+    } else if (type === "car_sheet") {
+      const data = await getCompanyReportData({ month, vehicleId, fuelRate });
+      const car = data.particularCarSheet;
+      if (!car) {
+        return res.status(400).json({ error: "Select a vehicle for Particular Car Sheet export." });
+      }
+      const reg = car.vehicle?.registrationNumber || "car";
+      filename = `car-sheet-${reg.replace(/\s+/g, "_")}-${data.month}.xlsx`;
+      const sheet = workbook.addWorksheet("Particular_Car_Sheet");
+
+      addExcelSection(
+        sheet,
+        `PARTICULAR CAR SHEET — ${car.vehicle ? `${car.vehicle.vehicleType} (${car.vehicle.registrationNumber})` : ""} [${data.month}]`,
+        ["DATE", "START KM", "DRIVER", "TRAVELS DETAILS", "CREDIT", "CASH", "FUEL", "TOLL/P", "OTHER", "DA", "TOTAL"],
+        car.trips.map((t) => [
+          t.date,
+          Number(t.startKm),
+          sanitizeExcelCell(t.driverName),
+          sanitizeExcelCell(t.details),
+          Number(t.creditSale),
+          Number(t.cashSale),
+          Number(t.fuel),
+          Number(t.toll),
+          Number(t.other),
+          Number(t.da),
+          Number(t.tripBalance),
+        ]),
+        [5, 6, 7, 8, 9, 10, 11],
+        [
+          "TOTAL SALE",
+          "",
+          "",
+          Number(car.totals.totalSale),
+          Number(car.totals.creditSale),
+          Number(car.totals.cashSale),
+          Number(car.totals.fuel),
+          Number(car.totals.toll),
+          Number(car.totals.other),
+          Number(car.totals.da),
+          Number(car.totals.tripProfit),
+        ]
+      );
+
+      addExcelSection(
+        sheet,
+        "FIXED / OTHER DETAILS",
+        ["EXPENSE", "DATE", "AMOUNT (₹)"],
+        car.fixedExpenses.map((f) => [
+          sanitizeExcelCell(f.label),
+          f.date,
+          Number(f.amount),
+        ]),
+        [3],
+        ["FIXED TOTAL", "", Number(car.totals.fixedTotal)]
+      );
+
+      const netRow = sheet.addRow(["NET PROFIT", "", Number(car.totals.netProfit)]);
+      netRow.font = { bold: true };
+      netRow.getCell(3).numFmt = "#,##0.00";
+
+      sheet.columns.forEach((col) => (col.width = 14));
+      sheet.getColumn(1).width = 24;
+      sheet.getColumn(4).width = 32;
+    } else if (type === "vehicle") {
+      const data = await getReportsData({ userRole: ctx.user.role, fromDate, toDate });
+      const sheet = workbook.addWorksheet("Vehicle_Wise_Expenses");
+      addExcelSection(
+        sheet,
+        "VEHICLE-WISE EXPENSES",
+        ["VEHICLE", "TYPE", "TRIPS", "OFF ADV", "CUST ADV", "FUEL", "TOLL/P", "OTHER", "CASH JAMA", "NET TRIP BAL"],
+        data.vehicleWise.map((v) => [
+          sanitizeExcelCell(v.registrationNumber),
+          sanitizeExcelCell(v.vehicleType),
+          v.tripCount,
+          Number(v.offAdv),
+          Number(v.custAdv),
+          Number(v.fuel),
+          Number(v.tollParking),
+          Number(v.other),
+          Number(v.cashJama),
+          Number(v.tripBalance),
+        ]),
+        [4, 5, 6, 7, 8, 9, 10]
+      );
+      sheet.columns.forEach((col) => (col.width = 16));
+      sheet.getColumn(1).width = 20;
+    } else if (type === "date") {
+      const data = await getReportsData({ userRole: ctx.user.role, fromDate, toDate });
+      const sheet = workbook.addWorksheet("Date_Wise_Summary");
+      addExcelSection(
+        sheet,
+        "DATE-WISE TRIP SUMMARY",
+        ["DATE", "TRIPS", "OFF ADV", "CUST ADV", "FUEL", "TOLL/P", "DA", "CASH JAMA", "NET TRIP BAL"],
+        data.dateWise.map((d) => [
+          d.date,
+          d.tripCount,
+          Number(d.offAdv),
+          Number(d.custAdv),
+          Number(d.fuel),
+          Number(d.tollParking),
+          Number(d.da),
+          Number(d.cashJama),
+          Number(d.tripBalance),
+        ]),
+        [3, 4, 5, 6, 7, 8, 9]
+      );
+      sheet.columns.forEach((col) => (col.width = 16));
+    } else if (type === "bpo") {
+      const data = await getReportsData({ userRole: ctx.user.role, fromDate, toDate });
+      const sheet = workbook.addWorksheet("BPO_Activity");
+      addExcelSection(
+        sheet,
+        "BPO EMPLOYEE ACTIVITY",
+        ["EMPLOYEE NAME", "USERNAME", "ROLE", "ENTRIES CREATED", "ENTRIES LAST UPDATED", "TOTAL AUDIT EVENTS"],
+        data.bpoActivity.map((u) => [
+          sanitizeExcelCell(u.name),
+          `@${u.username}`,
+          u.role,
+          u._count.createdEntries,
+          u._count.updatedEntries,
+          u._count.auditLogs,
+        ])
+      );
+      sheet.columns.forEach((col) => (col.width = 20));
+    } else if (type === "summary") {
       const data = await getDriverSummaryData({ fromDate, toDate });
       const sheet = workbook.addWorksheet("Driver_Summary");
       const header = sheet.addRow([
@@ -386,19 +646,264 @@ export async function exportExcel(req: Request, res: Response) {
   }
 }
 
+function addPdfSection(
+  doc: jsPDF,
+  title: string,
+  head: string[],
+  body: Array<Array<string | number>>,
+  foot?: string[]
+) {
+  const prevY = (doc as jsPDF & { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY;
+  let startY = prevY ? prevY + 24 : 66;
+  const pageHeight = doc.internal.pageSize.getHeight();
+  if (startY > pageHeight - 70) {
+    doc.addPage();
+    startY = 40;
+  }
+  doc.setFontSize(10);
+  doc.text(title, 40, startY - 6);
+  autoTable(doc, {
+    startY,
+    styles: { fontSize: 7.5, cellPadding: 3 },
+    headStyles: { fillColor: [43, 30, 63] },
+    footStyles: { fillColor: [230, 226, 236], textColor: [31, 26, 41], fontStyle: "bold" },
+    head: [head],
+    body: body.length > 0 ? body : [["No entries", ...Array(Math.max(0, head.length - 1)).fill("")]],
+    ...(foot ? { foot: [foot] } : {}),
+  });
+}
+
 export async function exportPdf(req: Request, res: Response) {
   try {
-    await requireAuth(req, ["ADMIN", "BPO"]);
+    const ctx = await requireAuth(req, ["ADMIN", "BPO"]);
     const type = (req.query.type as string) || "summary";
     const driverId = req.query.driverId as string | undefined;
+    const vehicleId = req.query.vehicleId as string | undefined;
     const fromDate = req.query.fromDate as string | undefined;
     const toDate = req.query.toDate as string | undefined;
+    const month = req.query.month as string | undefined;
+    const fuelRate = req.query.fuelRate ? Number(req.query.fuelRate) : undefined;
 
     const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
     const dateRangeLabel =
       fromDate || toDate ? `Period: ${fromDate || "Start"} to ${toDate || "Present"}` : "All Dates";
+    let filename = `driver-hisob-${type}.pdf`;
 
-    if (type === "ledger" && driverId) {
+    if (type === "company") {
+      const data = await getCompanyReportData({ month, fuelRate });
+      filename = `company-monthly-sheet-${data.month}.pdf`;
+      doc.setFontSize(14);
+      doc.text("Shree Travels — Company Monthly Sheet", 40, 36);
+      doc.setFontSize(9);
+      doc.text(
+        `Month: ${data.month} | All Sale: Rs. ${formatINR(data.grandTotals.allSale)} | All Expenses: Rs. ${formatINR(data.grandTotals.allExpenses)} | Net Profit: Rs. ${formatINR(data.grandTotals.netProfit)}`,
+        40,
+        52
+      );
+
+      addPdfSection(
+        doc,
+        "1. MONTHLY SALE",
+        ["NO", "CAR NAME", "NUMBER", "CASH", "CREDIT", "TOTAL"],
+        [
+          ...data.monthlySale.rows.map((r) => [
+            r.no,
+            r.carName,
+            r.number,
+            formatINR(r.cash),
+            formatINR(r.credit),
+            formatINR(r.total),
+          ]),
+          ...data.monthlySale.outsideCarSales.map((o) => [
+            "—",
+            o.title,
+            o.details,
+            "—",
+            "—",
+            formatINR(String(o.amount)),
+          ]),
+        ],
+        ["", "TOTAL", "", "", "", formatINR(data.monthlySale.grandTotalSale)]
+      );
+
+      addPdfSection(
+        doc,
+        "2. ALL FUEL DETAILS",
+        ["NO", "CAR NAME", "RS/L", "FUEL AMT", "QTY (L)", "TOTAL KM", "AVG KM/L", "RS/KM"],
+        data.fuelDetails.rows.map((r) => [
+          r.no,
+          r.carName,
+          r.rsPerLiter,
+          formatINR(r.cash),
+          r.quantity,
+          r.totalKm,
+          r.avgPerLiter,
+          r.rsPerKm,
+        ]),
+        ["", "TOTAL", "", formatINR(data.fuelDetails.totalFuel), "", "", "", ""]
+      );
+
+      addPdfSection(
+        doc,
+        "3. ALL TOLL PARKING & OTHER",
+        ["NO", "CAR NAME", "TOLL & PARKING", "OTHER", "TOTAL"],
+        data.tollOther.rows.map((r) => [
+          r.no,
+          r.carName,
+          formatINR(r.tollParking),
+          formatINR(r.other),
+          formatINR(r.total),
+        ]),
+        ["", "TOTAL", "", "", formatINR(data.tollOther.totalTollOther)]
+      );
+
+      const officeSections = [
+        { title: "4. ALL CARS MAINTENANCE", sec: data.maintenance },
+        { title: "5. ALL CARS PAPERS", sec: data.papers },
+        { title: "6. RENT & BILLS", sec: data.rentBills },
+        { title: "7. MONTHLY TOTAL OPERATING PAY", sec: data.operatingPay },
+        { title: "8. ALL EMPLOYEE SALARY", sec: data.salaries },
+        { title: "9. ALL LOAN / EMI", sec: data.loans },
+      ];
+      for (const item of officeSections) {
+        addPdfSection(
+          doc,
+          item.title,
+          ["NO", "TITLE / CAR", "DETAILS", "TOTAL (Rs.)"],
+          item.sec.rows.map((r) => [
+            r.no,
+            r.carName || r.title,
+            r.details || r.title || "—",
+            formatINR(r.amount),
+          ]),
+          ["", "TOTAL", "", formatINR(item.sec.total)]
+        );
+      }
+    } else if (type === "car_sheet") {
+      const data = await getCompanyReportData({ month, vehicleId, fuelRate });
+      const car = data.particularCarSheet;
+      if (!car) {
+        return res.status(400).json({ error: "Select a vehicle for Particular Car Sheet export." });
+      }
+      const reg = car.vehicle?.registrationNumber || "car";
+      filename = `car-sheet-${reg.replace(/\s+/g, "_")}-${data.month}.pdf`;
+      doc.setFontSize(14);
+      doc.text(
+        `Particular Car Sheet — ${car.vehicle ? `${car.vehicle.vehicleType} (${car.vehicle.registrationNumber})` : ""}`,
+        40,
+        36
+      );
+      doc.setFontSize(9);
+      doc.text(
+        `Month: ${data.month} | Total Sale: Rs. ${formatINR(car.totals.totalSale)} | Fixed Total: Rs. ${formatINR(car.totals.fixedTotal)} | Net Profit: Rs. ${formatINR(car.totals.netProfit)}`,
+        40,
+        52
+      );
+
+      addPdfSection(
+        doc,
+        "TRIP ENTRIES",
+        ["DATE", "START KM", "DRIVER", "TRAVELS DETAILS", "CREDIT", "CASH", "FUEL", "TOLL/P", "OTHER", "DA", "TOTAL"],
+        car.trips.map((t) => [
+          t.date,
+          t.startKm,
+          t.driverName,
+          t.details,
+          formatINR(t.creditSale),
+          formatINR(t.cashSale),
+          formatINR(t.fuel),
+          formatINR(t.toll),
+          formatINR(t.other),
+          formatINR(t.da),
+          formatINR(t.tripBalance),
+        ]),
+        [
+          "TOTAL",
+          "",
+          "",
+          `Sale: ${formatINR(car.totals.totalSale)}`,
+          formatINR(car.totals.creditSale),
+          formatINR(car.totals.cashSale),
+          formatINR(car.totals.fuel),
+          formatINR(car.totals.toll),
+          formatINR(car.totals.other),
+          formatINR(car.totals.da),
+          formatINR(car.totals.tripProfit),
+        ]
+      );
+
+      addPdfSection(
+        doc,
+        "FIXED / OTHER DETAILS",
+        ["EXPENSE", "DATE", "AMOUNT (Rs.)"],
+        car.fixedExpenses.map((f) => [f.label, f.date, formatINR(f.amount)]),
+        ["FIXED TOTAL", "", formatINR(car.totals.fixedTotal)]
+      );
+    } else if (type === "vehicle") {
+      const data = await getReportsData({ userRole: ctx.user.role, fromDate, toDate });
+      doc.setFontSize(14);
+      doc.text("Driver Hisob — Vehicle-wise Expenses", 40, 38);
+      doc.setFontSize(9);
+      doc.text(`${dateRangeLabel} | Generated: ${new Date().toISOString().slice(0, 10)}`, 40, 54);
+      addPdfSection(
+        doc,
+        "VEHICLE-WISE EXPENSES",
+        ["VEHICLE", "TYPE", "TRIPS", "OFF ADV", "CUST ADV", "FUEL", "TOLL/P", "OTHER", "CASH JAMA", "NET TRIP BAL"],
+        data.vehicleWise.map((v) => [
+          v.registrationNumber,
+          v.vehicleType,
+          v.tripCount,
+          formatINR(v.offAdv),
+          formatINR(v.custAdv),
+          formatINR(v.fuel),
+          formatINR(v.tollParking),
+          formatINR(v.other),
+          formatINR(v.cashJama),
+          formatINR(v.tripBalance),
+        ])
+      );
+    } else if (type === "date") {
+      const data = await getReportsData({ userRole: ctx.user.role, fromDate, toDate });
+      doc.setFontSize(14);
+      doc.text("Driver Hisob — Date-wise Trip Summary", 40, 38);
+      doc.setFontSize(9);
+      doc.text(`${dateRangeLabel} | Generated: ${new Date().toISOString().slice(0, 10)}`, 40, 54);
+      addPdfSection(
+        doc,
+        "DATE-WISE TRIP SUMMARY",
+        ["DATE", "TRIPS", "OFF ADV", "CUST ADV", "FUEL", "TOLL/P", "DA", "CASH JAMA", "NET TRIP BAL"],
+        data.dateWise.map((d) => [
+          d.date,
+          d.tripCount,
+          formatINR(d.offAdv),
+          formatINR(d.custAdv),
+          formatINR(d.fuel),
+          formatINR(d.tollParking),
+          formatINR(d.da),
+          formatINR(d.cashJama),
+          formatINR(d.tripBalance),
+        ])
+      );
+    } else if (type === "bpo") {
+      const data = await getReportsData({ userRole: ctx.user.role, fromDate, toDate });
+      doc.setFontSize(14);
+      doc.text("Driver Hisob — BPO Employee Activity", 40, 38);
+      doc.setFontSize(9);
+      doc.text(`${dateRangeLabel} | Generated: ${new Date().toISOString().slice(0, 10)}`, 40, 54);
+      addPdfSection(
+        doc,
+        "BPO EMPLOYEE ACTIVITY",
+        ["EMPLOYEE NAME", "USERNAME", "ROLE", "ENTRIES CREATED", "ENTRIES UPDATED", "AUDIT EVENTS"],
+        data.bpoActivity.map((u) => [
+          u.name,
+          `@${u.username}`,
+          u.role,
+          u._count.createdEntries,
+          u._count.updatedEntries,
+          u._count.auditLogs,
+        ])
+      );
+    } else if (type === "ledger" && driverId) {
       const driver = await prisma.driver.findUnique({ where: { id: driverId } });
       if (!driver) {
         return res.status(404).json({ error: "Driver not found" });
@@ -513,7 +1018,7 @@ export async function exportPdf(req: Request, res: Response) {
 
     const pdfArrayBuffer = doc.output("arraybuffer");
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="driver-hisob-${type}.pdf"`);
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
     return res.send(Buffer.from(pdfArrayBuffer));
   } catch (error) {
     return handleApiError(res, error);

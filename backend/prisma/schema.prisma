@@ -33,6 +33,18 @@ enum OfficeExpenseCategory {
   OTHER
 }
 
+enum SalaryType {
+  MONTHLY
+  DAILY
+}
+
+enum AttendanceStatus {
+  PRESENT
+  HALF
+  ABSENT
+  OFF
+}
+
 enum AuditAction {
   CREATE
   UPDATE
@@ -70,6 +82,7 @@ model User {
   updatedCarEntries   CarEntry[]  @relation("CarEntryUpdater")
   createdOfficeExps   OfficeExpense[] @relation("OfficeExpCreator")
   updatedOfficeExps   OfficeExpense[] @relation("OfficeExpUpdater")
+  createdSalaryEntries SalaryAttendance[] @relation("SalaryEntryCreator")
   auditLogs           AuditLog[]
 
   @@index([role, isActive])
@@ -236,6 +249,39 @@ model OfficeExpense {
 
   @@index([category, date])
   @@index([vehicleId])
+}
+
+model SalaryEmployee {
+  id          String     @id @default(cuid())
+  name        String
+  designation String     @default("Driver")
+  salaryType  SalaryType @default(MONTHLY)
+  baseRate    Decimal    @default(0) @db.Decimal(14, 2)
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  attendance SalaryAttendance[]
+
+  @@index([isActive, name])
+}
+
+model SalaryAttendance {
+  id          String           @id @default(cuid())
+  employeeId  String
+  employee    SalaryEmployee   @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date        DateTime         @db.Date
+  status      AttendanceStatus @default(PRESENT)
+  da          Decimal          @default(0) @db.Decimal(14, 2)
+  advance     Decimal          @default(0) @db.Decimal(14, 2)
+  note        String?
+  createdById String
+  createdBy   User             @relation("SalaryEntryCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([employeeId, date])
+  @@index([date])
 }
 
 model AuditLog {

@@ -176,9 +176,23 @@ export default function ReportsPage() {
     loadReports();
   }, [loadReports]);
 
-  const exportQs = new URLSearchParams({ type: "summary" });
-  if (fromDate) exportQs.set("fromDate", fromDate);
-  if (toDate) exportQs.set("toDate", toDate);
+  const exportTypeMap: Record<typeof tab, string> = {
+    company: "company",
+    car_sheet: "car_sheet",
+    driver: "summary",
+    vehicle: "vehicle",
+    date: "date",
+    bpo: "bpo",
+  };
+  const exportQs = new URLSearchParams({ type: exportTypeMap[tab] });
+  if (tab === "company" || tab === "car_sheet") {
+    if (month) exportQs.set("month", month);
+    if (tab === "company" && fuelRate) exportQs.set("fuelRate", fuelRate);
+    if (tab === "car_sheet" && selectedVehicleId) exportQs.set("vehicleId", selectedVehicleId);
+  } else {
+    if (fromDate) exportQs.set("fromDate", fromDate);
+    if (toDate) exportQs.set("toDate", toDate);
+  }
 
   return (
     <AppShell

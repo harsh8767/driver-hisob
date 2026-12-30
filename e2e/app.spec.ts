@@ -38,7 +38,7 @@ test.describe("Driver Hisob E2E Flows", () => {
 
     await page.getByRole("link", { name: "Forgot password?" }).click();
     await expect(page).toHaveURL(/\/forgot-password/);
-    await page.getByPlaceholder("Enter your username or email").fill("bpo1");
+    await page.getByPlaceholder("Enter your username or email").fill("admin");
     await page.getByRole("button", { name: "Request Password Reset" }).click();
     await expect(page.getByText(/Development Reset Token/i)).toBeVisible();
   });
@@ -98,17 +98,17 @@ test.describe("Driver Hisob E2E Flows", () => {
     await page.getByRole("button", { name: "Sign In" }).click();
     await expect(page).toHaveURL(/\/dashboard/);
 
-    await page.getByRole("link", { name: "Quick Entry" }).first().click();
+    await page.getByRole("link", { name: "Drivers Entry" }).first().click();
     await page.locator("select").nth(0).selectOption({ label: "BHARAT MAHAJAN (DRV-001)" });
-    await page.locator("select").nth(1).selectOption({ label: "4685 — SUV" });
-    await page.getByPlaceholder(/O\/T 3 DAYS/i).fill("PUNE TO MUMBAI E2E");
+    await page.locator("select").nth(1).selectOption({ label: "4685 (SUV)" });
+    await page.getByPlaceholder(/Pune to Mumbai Trip/i).fill("PUNE TO MUMBAI E2E");
 
     const numInputs = page.locator('input[type="number"]');
     await numInputs.nth(0).fill("1000"); // OFF ADV
     await numInputs.nth(3).fill("400");  // FUEL
-    await expect(page.getByText("₹ 600")).toBeVisible();
+    await expect(page.getByText("₹600")).toBeVisible();
 
-    await page.getByRole("button", { name: "Submit Entry" }).click();
+    await page.getByRole("button", { name: "Submit entry" }).click();
     await expect(page.getByText(/Entry ENT-00001 saved!/i)).toBeVisible();
 
     await page.getByRole("link", { name: "Driver Summary" }).click();
